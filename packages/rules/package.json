@@ -1,0 +1,13 @@
+{
+  "name": "@texas/rules",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "德州扑克规则引擎：牌型评估、下注状态机、边池、机器人（纯函数）",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/"
+  }
+}
