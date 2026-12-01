@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
 import type { Card } from '@texas/rules';
 import { SUIT_CHAR, PHASE_LABEL, PHASE_SHORT, isRed, rankText } from './view.ts';
@@ -7,6 +7,57 @@ import { isMuted, setMuted, sfx } from './sound.ts';
 import { RulesCard } from './RulesCard.tsx';
 
 const SEATS = 6;
+
+// ── 聊天 ────────────────────────────────────────────────
+// 服务端 handleChat 把消息写进 state.log，格式固定为 "💬 名字: 文本"
+// （见 packages/server/src/room.ts），前端只负责把这种行挑出来显示。
+const CHAT_PREFIX = '💬';
+/** 与服务端 slice(0, 120) 保持一致 */
+const CHAT_MAX_LEN = 120;
+/** eventLog 只有最近 14 行，聊天自己留一份更长的记录 */
+const CHAT_KEEP = 80;
+
+interface ChatLine {
+  /** 服务端原文，用来跨帧对齐（判断哪几行是新的） */
+  raw: string;
+  name: string;
+  text: string;
+  /** 是不是自己发的 */
+  mine: boolean;
+}
+
+function toChatLine(raw: string, myName: string): ChatLine {
+  const body = raw.slice(CHAT_PREFIX.length).trim();
+  const cut = body.indexOf(': ');
+  // 名字里通常没有 ": "，解析不到就整行当正文，宁可不加粗也不要吞字
+  const name = cut > 0 ? body.slice(0, cut) : '';
+  const text = cut > 0 ? body.slice(cut + 2) : body;
+  return { raw, name, text, mine: name !== '' && name === myName };
+}
+
+/**
+ * 把服务端这次给的聊天行并进本地记录：找旧记录尾巴与新窗口头部的最长重叠，
+ * 只追加真正新增的部分。对不上（刚进房 / 重连后窗口整体换了）就以本次为准。
+ */
+function mergeChat(prev: ChatLine[], next: ChatLine[], keep: number): ChatLine[] {
+  if (next.length === 0) return prev;
+  if (prev.length === 0) return next.slice(-keep);
+  const max = Math.min(prev.length, next.length);
+  for (let n = max; n > 0; n--) {
+    let same = true;
+    for (let i = 0; i < n; i++) {
+      if (prev[prev.length - n + i].raw !== next[i].raw) {
+        same = false;
+        break;
+      }
+    }
+    if (!same) continue;
+    // 全都在旧记录里：没有新消息，返回原数组避免无谓重渲染
+    if (n === next.length) return prev;
+    return [...prev, ...next.slice(n)].slice(-keep);
+  }
+  return next.slice(-keep);
+}
 
 /** 座位在椭圆上的位置：rel 0 = 我（底部），顺时针 */
 function seatPos(rel: number): CSSProperties {
@@ -73,8 +124,15 @@ export function Table({
   const [bubble, setBubble] = useState<{ id: number; text: string; kind: string } | null>(null);
   /** 倒计时的本地时钟：服务端只给一个数字，得自己走秒 */
   const [tick, setTick] = useState(0);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatText, setChatText] = useState('');
+  const [chatLines, setChatLines] = useState<ChatLine[]>([]);
+  const [chatUnread, setChatUnread] = useState(0);
   const bubbleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenSeq = useRef(-1);
+  /** 聊天列表容器：新消息进来要贴底 */
+  const chatListRef = useRef<HTMLDivElement | null>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
 
   const me = view.seats[view.you];
   const legal = view.legal;
@@ -162,12 +220,80 @@ export function Table({
     prevTurn.current = view.turn;
   }, [myTurn, view.turn, view.you]);
 
+  // ── 聊天 ──────────────────────────────────────────────
+  /** 抽屉开没开。用 ref 给回调读，免得把它塞进事件订阅的依赖里 */
+  const chatOpenRef = useRef(false);
+  useEffect(() => {
+    chatOpenRef.current = chatOpen;
+  }, [chatOpen]);
+
+  // eventLog 只有最近 14 行：每帧挑出 💬 行并进本地更长的记录
+  useEffect(() => {
+    const rows = (view.eventLog ?? []).filter((l) => l.startsWith(CHAT_PREFIX));
+    if (rows.length === 0) return;
+    const mine = view.seats[view.you]?.name ?? '';
+    setChatLines((prev) => mergeChat(prev, rows.map((l) => toChatLine(l, mine)), CHAT_KEEP));
+  }, [view.eventLog, view.seats, view.you]);
+
+  // 抽屉关着时来了新消息就记未读，按钮上冒个小圆点
+  const chatSeen = useRef(-1);
+  useEffect(() => {
+    // 首帧是历史记录（进房/重连），不算未读
+    if (chatSeen.current < 0) {
+      chatSeen.current = chatLines.length;
+      return;
+    }
+    const added = chatLines.length - chatSeen.current;
+    chatSeen.current = chatLines.length;
+    if (added > 0 && !chatOpenRef.current) setChatUnread((n) => n + added);
+  }, [chatLines.length]);
+
+  // 打开抽屉：贴到最新一条，并把光标放进输入框
+  useLayoutEffect(() => {
+    if (!chatOpen) return;
+    const el = chatListRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    chatInputRef.current?.focus();
+    setChatUnread(0);
+  }, [chatOpen]);
+
+  // 有消息就继续贴底（抽屉不高，列表也就一屏，直接跟随最新一条）
+  useLayoutEffect(() => {
+    if (!chatOpen) return;
+    const el = chatListRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [chatOpen, chatLines.length]);
+
+  // Esc 关抽屉（只在我们自己的抽屉开着时接管，不影响别处）
+  useEffect(() => {
+    if (!chatOpen) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setChatOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [chatOpen]);
+
+  const sendChat = (): void => {
+    // 服务端也会截断，这里先截一次，免得输入框里留着发不出去的字
+    const text = chatText.trim().slice(0, CHAT_MAX_LEN);
+    if (!text) return;
+    send('chat', { text });
+    setChatText('');
+    chatInputRef.current?.focus();
+  };
+
   const minRaiseTo = legal?.minRaiseTo ?? view.blinds.bb * 2;
   const maxRaiseTo = legal?.maxRaiseTo ?? 0;
 
   const openRaise = (): void => {
     const base = Math.min(maxRaiseTo, Math.max(minRaiseTo, view.pot + view.blinds.bb));
     setRaiseTo(Math.round(base / view.blinds.bb) * view.blinds.bb || minRaiseTo);
+    // 两个都是底部抽屉，同时开只会互相盖住
+    setChatOpen(false);
     setRaiseOpen(true);
   };
 
@@ -201,13 +327,27 @@ export function Table({
   const streetBets = view.seats.reduce((n, s) => n + s.bet, 0);
 
   return (
-    <div className="table">
+    <div className={`table${chatOpen ? ' chat-on' : ''}`}>
       <header className="bar">
         <span className="roomcode">
           房号 <b>{view.roomCode}</b>
         </span>
         <span className="round">{phaseLabel}</span>
         <span className="bar-acts">
+          <button
+            className="ghost chat-btn"
+            title="聊天"
+            aria-expanded={chatOpen}
+            onClick={() => {
+              // 两个都是贴底抽屉，开这个就把加注面板收掉
+              const next = !chatOpen;
+              if (next) setRaiseOpen(false);
+              setChatOpen(next);
+            }}
+          >
+            聊天
+            {chatUnread > 0 && <i className="chat-dot">{chatUnread > 9 ? '9+' : chatUnread}</i>}
+          </button>
           <button className="ghost" onClick={() => setRulesOpen(true)}>
             规则
           </button>
@@ -480,6 +620,68 @@ export function Table({
           {view.eventLog.map((l, i) => (
             <div key={i}>{l}</div>
           ))}
+        </div>
+      )}
+
+      {/*
+        聊天抽屉：和加注面板一样是 fixed 底部抽屉，不进文档流。
+        打开时给 .table 加 chat-on，把底部腾出等高的空档 —— 否则小屏上
+        抽屉会盖住自己的手牌和行动按钮。
+      */}
+      {chatOpen && (
+        <div className="chat-drawer" role="dialog" aria-label="聊天">
+          <div className="chat-head">
+            <b>聊天</b>
+            <span className="chat-tip dim">Enter 发送 · Esc 关闭</span>
+            <button className="ghost tiny chat-close" onClick={() => setChatOpen(false)}>
+              收起
+            </button>
+          </div>
+
+          <div className="chat-list" ref={chatListRef}>
+            {chatLines.length === 0 ? (
+              <p className="chat-empty dim">还没有人说话，打个招呼吧。</p>
+            ) : (
+              chatLines.map((l, i) => (
+                <div className={`chat-line${l.mine ? ' mine' : ''}`} key={`${i}-${l.raw}`}>
+                  {l.name !== '' ? (
+                    <b className="chat-name">{l.name}</b>
+                  ) : (
+                    <span className="chat-mark" aria-hidden="true">
+                      {CHAT_PREFIX}
+                    </span>
+                  )}
+                  <span className="chat-text">{l.text}</span>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="chat-input-row">
+            <input
+              ref={chatInputRef}
+              className="chat-input"
+              type="text"
+              value={chatText}
+              maxLength={CHAT_MAX_LEN}
+              placeholder="说点什么…"
+              aria-label="聊天内容"
+              onChange={(e) => setChatText(e.target.value.slice(0, CHAT_MAX_LEN))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  sendChat();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setChatOpen(false);
+                }
+              }}
+            />
+            <span className="chat-count">{chatText.length}/120</span>
+            <button className="primary chat-send" onClick={sendChat} disabled={chatText.trim() === ''}>
+              发送
+            </button>
+          </div>
         </div>
       )}
     </div>

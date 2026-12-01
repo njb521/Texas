@@ -5,10 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch src/index.ts",
-    "start": "node src/index.ts"
+    "start": "node src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@texas/rules": "*",
+    "@texas/shared": "*",
     "@colyseus/core": "^0.16.26",
     "@colyseus/ws-transport": "^0.16.5"
   }

@@ -17,8 +17,9 @@
 
 import { Room, ServerError } from '@colyseus/core';
 import type { AuthContext, Client } from '@colyseus/core';
-import type { Action, GameState } from '@texas/rules';
+import type { Action, GameState, Phase } from '@texas/rules';
 import { applyAction, createHand, decideBot, legalActions, potOf } from '@texas/rules';
+import type { ActionEvent } from '@texas/shared';
 import { buildView } from './views.ts';
 import type { View } from './views.ts';
 import { clearRoom, enterRoom, leaveRoom } from './presence.ts';
@@ -42,16 +43,8 @@ const NEXT_HAND_MS = Number(process.env.TEXAS_NEXT_MS ?? 8_000);
 const SEAT_COUNT = 6;
 const AI_NAMES = ['AI·阿良', 'AI·小陈', 'AI·老王', 'AI·阿珍', 'AI·大熊'];
 
-export interface ActionEvent {
-  readonly seq: number;
-  readonly type: 'action' | 'street' | 'handover';
-  readonly seat?: number;
-  /** fold / check / call / raise / allin */
-  readonly kind?: string;
-  readonly amount?: number;
-  /** 公共牌张数（street 事件用） */
-  readonly board?: number;
-}
+// ActionEvent 的契约定义在 @texas/shared（与前端同一份），这里只再导出，不改形状。
+export type { ActionEvent } from '@texas/shared';
 
 export interface SeatUser {
   id: number;
@@ -321,7 +314,11 @@ export class TexasRoom extends Room {
     }
 
     // 意外断线 → 保留座位等他回来，期间由托管替打
-    void this.allowReconnection(client, RECONNECT_SEC).then(
+    // Colyseus 的 Deferred.then 在 d.ts 里只声明了一个参数，实现却会原样转发给
+    // Promise.then（支持 onFulfilled + onRejected）。这里标成 Promise 只为对齐类型，
+    // 运行时仍是同一个 Deferred 对象，行为不变。
+    const reconnecting = this.allowReconnection(client, RECONNECT_SEC) as unknown as Promise<Client>;
+    void reconnecting.then(
       (reconnected) => {
         this.g.clients[seat] = reconnected;
         this.g.ready[seat] = true;
@@ -501,7 +498,9 @@ export class TexasRoom extends Room {
       this.g.emit({ type: 'street', board: st.board.length });
     }
 
-    if (st.phase === 'handover') {
+    // applyAction 是原地改状态的，TS 看不到函数内部会把 phase 推到 'handover'
+    // （前面已经收窄成非 handover），这里显式放宽类型再比较，不改运行时行为。
+    if ((st.phase as Phase) === 'handover') {
       this.finishHand();
       return;
     }

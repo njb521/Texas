@@ -74,6 +74,9 @@ gameServer.define('texas', TexasRoom).filterBy(['code']);
 openDb();
 sessionSecret();
 
+// @ts-expect-error @colyseus/core 的 Server.listen 只声明了 number 形态，
+// 但它的实现会把参数原样转给 http.Server.listen，而后者接受 { port } 选项对象。
+// 运行时是有效的，这里只是第三方 .d.ts 比实现窄，不改运行时行为。
 gameServer.listen({ port: PORT });
 
 console.log(`♠ 德州扑克服务器已启动：http://localhost:${PORT}`);

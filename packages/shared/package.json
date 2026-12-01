@@ -1,0 +1,13 @@
+{
+  "name": "@texas/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "客户端 / 服务端共用的协议类型（纯类型，无运行时依赖）",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@texas/rules": "*"
+  }
+}

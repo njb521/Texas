@@ -7,69 +7,13 @@
  *  - legal 只在自己行动时下发（别人拿到 null，连"能不能加注"都不该知道）
  */
 
-import type { Card, GameState, LegalActions, Phase } from '@texas/rules';
+import type { SeatView, View, ViewPhase } from '@texas/shared';
 import { holeLabel, legalActions, potOf } from '@texas/rules';
-import type { ActionEvent, GameRuntime } from './room.ts';
-import type { PublicRules } from './rules-options.ts';
+import type { GameRuntime } from './room.ts';
 import { rulesSummary } from './rules-options.ts';
 
-export interface SeatView {
-  readonly seat: number;
-  readonly name: string;
-  readonly stack: number;
-  readonly bet: number;
-  readonly committed: number;
-  readonly folded: boolean;
-  readonly allIn: boolean;
-  readonly inHand: boolean;
-  readonly acted: boolean;
-  readonly lastAction: string | null;
-  readonly isTurn: boolean;
-  readonly bot: boolean;
-  readonly connected: boolean;
-  readonly ready: boolean;
-  readonly career: number | null;
-  /** 摊牌后公开；否则为 null */
-  readonly hole: Card[] | null;
-  readonly handLabel: string | null;
-  readonly won: number;
-}
-
-export type ViewPhase = 'waiting' | Phase;
-
-export interface View {
-  readonly phase: ViewPhase;
-  readonly you: number;
-  readonly roomCode: string;
-  readonly handNo: number;
-  readonly yourHole: Card[];
-  readonly board: Card[];
-  readonly pot: number;
-  readonly seats: SeatView[];
-  readonly turn: number | null;
-  readonly legal: (LegalActions & { isTurn: boolean }) | null;
-  readonly button: number;
-  readonly blinds: { sb: number; bb: number; sbSeat: number; bbSeat: number };
-  readonly result: null | {
-    readonly reason: string;
-    readonly awards: { seat: number; amount: number; label: string }[];
-    readonly showdown:
-      | { seat: number; hole: Card[]; best: Card[]; label: string; won: number }[]
-      | null;
-  };
-  readonly eventLog: readonly string[];
-  readonly events: readonly ActionEvent[];
-  readonly rulesNote: string;
-  readonly rules: PublicRules & { summary: string };
-  readonly practice: boolean;
-  readonly hasAi: boolean;
-  readonly aiFill: boolean;
-  readonly emptySeats: number;
-  /** 距离下一手自动开始还有几秒（手上刚结束时用） */
-  readonly nextInMs: number | null;
-  /** 自己这一手的净胜（仅手牌结束时） */
-  readonly handDelta: number | null;
-}
+// 契约定义在 @texas/shared（唯一真相源）；这里只负责按它填值，并原样再导出给 room.ts 等调用方。
+export type { ActionEvent, SeatView, View, ViewPhase, ViewRules } from '@texas/shared';
 
 export function buildView(g: GameRuntime, seat: number): View {
   const st = g.state;

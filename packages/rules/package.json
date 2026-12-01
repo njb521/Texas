@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   }
 }

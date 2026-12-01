@@ -74,12 +74,24 @@ async function main(): Promise<void> {
   let actions = 0;
   let lastHand = 0;
   let chipsSeen = -1;
+  /** 聊天断言：发一条带随机尾号的消息，等它在自己的 eventLog 里出现 */
+  const chatMark = `e2e聊天${Math.floor(Math.random() * 9000 + 1000)}`;
+  let chatSent = false;
+  let chatEchoed = false;
 
   await new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error(`超时：只打了 ${hands} 手`)), 180_000);
 
     room.onMessage('error', (e: { msg: string }) => console.error('  服务端提示：', e.msg));
     room.onMessage('view', (v: View) => {
+      // 收到第一帧视图就发一条聊天：验证 chat 消息 → log → 视图回推这条链路
+      if (!chatSent) {
+        chatSent = true;
+        room.send('chat', { text: chatMark });
+      } else if (!chatEchoed && v.eventLog.some((l) => l.includes(chatMark))) {
+        chatEchoed = true;
+        console.log('✓ 聊天发出后能从视图里看到自己的消息');
+      }
       if (v.handNo !== lastHand) {
         lastHand = v.handNo;
         chipsSeen = v.seats.reduce((n, s) => n + s.stack, 0) + v.pot;
@@ -90,6 +102,10 @@ async function main(): Promise<void> {
         console.log(`  第 ${v.handNo} 手结束：${v.result.reason}`);
         if (hands >= HANDS) {
           clearTimeout(timeout);
+          if (!chatEchoed) {
+            reject(new Error('聊天消息没有回显到视图'));
+            return;
+          }
           resolve();
           return;
         }
@@ -100,7 +116,8 @@ async function main(): Promise<void> {
         room.send('action', action);
       }
     });
-    room.onError((err) => reject(err instanceof Error ? err : new Error(String(err))));
+    // colyseus.js 的 onError 回调签名是 (code: number, message?: string)，不是 Error 对象
+    room.onError((code, message) => reject(new Error(`连接出错（${code}）：${message ?? '未知原因'}`)));
     room.onLeave(() => {
       if (hands < HANDS) reject(new Error('连接被服务端断开'));
     });

@@ -295,9 +295,9 @@ export function recentHands(userId: number, limit = 20, before?: number): HandHi
   if (before !== undefined) {
     return getDb()
       .prepare(`${base} AND h.id < ? ORDER BY h.id DESC LIMIT ?`)
-      .all(userId, before, limit) as HandHistoryRow[];
+      .all(userId, before, limit) as unknown as HandHistoryRow[];
   }
-  return getDb().prepare(`${base} ORDER BY h.id DESC LIMIT ?`).all(userId, limit) as HandHistoryRow[];
+  return getDb().prepare(`${base} ORDER BY h.id DESC LIMIT ?`).all(userId, limit) as unknown as HandHistoryRow[];
 }
 
 export interface StatsSummary {

@@ -8,6 +8,10 @@
  */
 
 import type { RuleSet } from '@texas/rules';
+import type { PublicRules } from '@texas/shared';
+
+// PublicRules 是下发契约的一部分，定义在 @texas/shared（与前端同一份），这里只再导出。
+export type { PublicRules } from '@texas/shared';
 
 export interface BlindLevel {
   readonly id: string;
@@ -24,13 +28,6 @@ export const BLIND_LEVELS: readonly BlindLevel[] = [
 ];
 
 export const DEFAULT_LEVEL = '10/20';
-
-export interface PublicRules {
-  blindLevel: string;
-  sb: number;
-  bb: number;
-  startingStack: number;
-}
 
 export function levelOf(id: unknown): BlindLevel {
   return BLIND_LEVELS.find((l) => l.id === id) ?? BLIND_LEVELS[0];

@@ -119,6 +119,8 @@ test('全员过牌到河牌，摊牌后筹码守恒', () => {
   // 翻牌 / 转牌 / 河牌：每家轮流过牌
   for (let street = 0; street < 3 && st.phase !== 'handover'; street++) {
     const count = st.seats.filter((s) => s.inHand && !s.folded).length;
+    // @ts-expect-error applyAction 原地改 st.phase，但 TS 不认为函数调用会让属性窄化失效，
+    // 循环条件里的 st.phase 已被窄化成非 'handover'，此处比较是对同一属性的真实重读。
     for (let i = 0; i < count && st.phase !== 'handover'; i++) {
       applyAction(st, st.currentSeat, { type: 'check' });
     }
@@ -172,7 +174,10 @@ test('大盲筹码不足：当前注仍按完整大盲算，多出的部分进�
   applyAction(st, 1, { type: 'call' });
   assert.equal(st.phase, 'flop'); // 短码全下，但另外两人还有筹码，继续打后面的街
 
+  // @ts-expect-error 上一行 assert.equal 把 st.phase 窄化成了字面量 'flop'，
+  // 但 applyAction 原地推进牌局会改成 'handover'，这里的比较是真实重读，不是笔误。
   for (let street = 0; street < 3 && st.phase !== 'handover'; street++) {
+    // @ts-expect-error 同上：循环体里 applyAction 会改 st.phase，TS 的窄化看不到。
     for (let i = 0; i < 2 && st.phase !== 'handover'; i++) applyAction(st, st.currentSeat, { type: 'check' });
   }
   assert.equal(st.phase, 'handover');

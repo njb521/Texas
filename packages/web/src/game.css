@@ -336,6 +336,16 @@ input[type="range"] {
   padding: env(safe-area-inset-top) 10px env(safe-area-inset-bottom);
   max-width: 900px;
   margin: 0 auto;
+  /* 聊天抽屉的高度：抽屉和"让出来的空档"共用这一个值，两边不会错位 */
+  --chat-h: min(36vh, 300px);
+}
+/* 抽屉打开时把底部让出来，否则小屏上会盖住手牌和行动按钮 */
+.table.chat-on {
+  padding-bottom: calc(var(--chat-h) + env(safe-area-inset-bottom) + 8px);
+}
+/* 让位之后矮屏上牌桌还得留得住 */
+.table.chat-on .felt {
+  min-height: 150px;
 }
 .bar {
   display: flex;
@@ -964,6 +974,162 @@ input[type="range"] {
   color: var(--dim);
 }
 
+/* ── 聊天 ─────────────────────────────── */
+/* 顶栏按钮：未读数挂一个小圆点在右上角 */
+.chat-btn {
+  position: relative;
+}
+.chat-btn[aria-expanded="true"] {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--felt);
+  opacity: 1;
+}
+.chat-dot {
+  position: absolute;
+  top: -5px;
+  right: -7px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--red);
+  color: var(--ink);
+  font: 700 10px/15px inherit;
+  font-style: normal;
+  text-align: center;
+  /* 用桌面底色描边，贴在金色按钮上也分得开 */
+  box-shadow: 0 0 0 2px var(--felt);
+  animation: popIn 0.2s ease-out;
+}
+
+/* 抽屉：和加注面板同一套做法 —— fixed 贴底、不进文档流，
+   高度用 .table 上的 --chat-h，和让出来的空档一致 */
+.chat-drawer {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: min(640px, 100%);
+  height: var(--chat-h);
+  max-height: 45vh;
+  z-index: 16;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--felt);
+  border: 1px solid var(--gold-dim);
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0;
+  padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+  box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.55);
+  animation: slideUp 0.18s ease-out;
+}
+
+.chat-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--dim);
+  flex: 0 0 auto;
+}
+.chat-head b {
+  color: var(--gold);
+  font-size: 14px;
+  letter-spacing: 0.5px;
+}
+.chat-tip {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.chat-close {
+  flex: 0 0 auto;
+}
+
+/* 消息列表：抽屉里唯一会滚的部分 */
+.chat-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.chat-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border-left: 2px solid transparent;
+}
+/* 自己说的话用桌面深一号的底色 + 金边，扫一眼就能认出来 */
+.chat-line.mine {
+  background: var(--felt2);
+  border-left-color: var(--gold);
+}
+.chat-name {
+  flex: 0 0 auto;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--gold);
+  font-weight: 700;
+}
+.chat-line.mine .chat-name {
+  color: var(--ink);
+}
+/* 解析不出名字时退回服务端原文的 💬 前缀 */
+.chat-mark {
+  flex: 0 0 auto;
+}
+.chat-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.chat-empty {
+  margin: auto;
+  text-align: center;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.chat-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  /* 16px 是 iOS 的安全值，小于它会触发聚焦缩放 */
+  font-size: 16px;
+  padding: 9px 12px;
+}
+.chat-count {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.chat-send {
+  flex: 0 0 auto;
+  padding: 9px 16px;
+  font-size: 14px;
+  border-radius: 18px;
+}
+
 /* ── 战绩页 ───────────────────────────── */
 .stats-box {
   width: min(460px, 100%);
@@ -1154,20 +1320,16 @@ input[type="range"] {
     box-shadow: 0 0 0 1px var(--gold), 0 0 20px rgba(232, 194, 106, 0.65);
   }
 }
+/* 系统开了"减少动效"就全关：发牌、抽屉滑入、气泡、赢家脉冲、未读点弹入 */
 @media (prefers-reduced-motion: reduce) {
   .pcard,
   .result-strip,
   .raise-box,
   .hand-delta,
   .bubble,
-  .seat.hero .seat-plate {
-  background: rgba(4, 22, 28, 0.96);
-  border-color: rgba(232, 194, 106, 0.35);
-}
-.seat.hero {
-  width: 118px;
-}
-.seat.winner .seat-plate {
+  .seat.winner .seat-plate,
+  .chat-drawer,
+  .chat-dot {
     animation: none !important;
   }
 }

@@ -7,6 +7,7 @@
 - 完整下注规则：最小加注、短码全下、边池（side pot）、平分与零头
 - 断线 60 秒内可以回到原座位，期间不会把牌桌卡死
 - 单人练习：5 个机器人，蒙特卡洛算胜率的打法
+- 牌桌内文字聊天（顶栏「聊天」，未读有小红点）
 - 账号 + 生涯净胜 + 排行榜 + 每手历史（`node:sqlite`，零外部服务）
 
 ## 跑起来
@@ -18,6 +19,8 @@ npm install
 npm run build          # 构建前端到 packages/web/dist
 npm start              # http://localhost:3000
 ```
+
+Windows 下也可以直接双击 **`启动.cmd`**：首次会自动装依赖、构建前端，然后开服务并打开浏览器。
 
 开发模式（前端热更新）：
 
@@ -34,6 +37,8 @@ npm run dev:server     # 3000
 
 ```
 packages/
+  shared/                前后端共用的协议类型（纯类型，无运行时依赖）
+    src/view.ts          View / SeatView / ViewRules / ActionEvent —— 唯一真相源
   rules/                 纯规则引擎（无 IO、无框架依赖，前后端共用）
     src/cards.ts         牌、牌堆、可复现随机
     src/evaluate.ts      牌型判定：5 张定牌型，7 张取最优 5 张，压缩成整数比大小
@@ -50,7 +55,7 @@ packages/
     scripts/e2e.ts       单人全链路自测
     scripts/multi.ts     双人视图隔离自测
   web/                   React + Vite
-    src/Table.tsx        牌桌
+    src/Table.tsx        牌桌（含聊天抽屉）
     src/App.tsx          登录、大厅、连接与重连
     src/game.css         全部样式（深青台面 + 金色）
 ```
@@ -85,7 +90,8 @@ packages/
 
 ```bash
 npm test                       # 规则引擎 32 个用例（牌型/边池/下注/机器人）
-npm run sim                    # 600 手机器人对战，校验筹码守恒与死局
+npm run sim                    # 2000 手机器人对战（约 90s）；npm run sim -- 300 是快速版
+npm run typecheck              # 四个包的 TypeScript 类型检查
 npm run e2e                    # 单人：注册 → 进房 → 打 3 手
 npm run multi                  # 双人：验证"看不到对手手牌"
 ```
@@ -105,3 +111,12 @@ TEXAS_BASE=http://localhost:3100 npm run multi
 `TEXAS_JWT_SECRET` 固定密钥（多实例部署时用）。
 
 房间码是 6 位数字，`joinOrCreate` 按房号过滤 —— 不同房号不会串房。
+
+## 文档
+
+| 文件 | 读者 | 内容 |
+| --- | --- | --- |
+| `README.md` | 玩家 / 使用者 | 怎么跑、玩什么、规则取舍 |
+| `启动.cmd` | Windows 用户 | 双击即开（装依赖 → 构建 → 起服务 → 开浏览器） |
+| `AGENTS.md` | 自动化 agent | 约束、禁令、改动配方、验收门 |
+| `开发交接文档.md` | 接手的人 | 架构、协议、10 个坑、TODO 与落点 |

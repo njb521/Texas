@@ -1,76 +1,27 @@
 /**
- * 视图契约。与服务端 packages/server/src/views.ts 保持一致，
- * 这是客户端与服务端之间唯一的消息形状（服务端推 view / 客户端发意图）。
+ * 视图契约的客户端入口 + 展示辅助。
+ *
+ * 契约（View / SeatView / ViewPhase / ActionEvent）定义在 @texas/shared —— 与服务端同一份，
+ * 这里只做 import type 再导出，Table.tsx / App.tsx 等继续从 './view.ts' 取这些名字。
+ * 下面这些 SUIT_CHAR / rankText 之类是本文件自己的展示辅助，与契约无关。
  */
 
-import type { Card, LegalActions } from '@texas/rules';
+import type { Card } from '@texas/rules';
 import type { Suit } from '@texas/rules';
+// 本地命名空间也需要 ViewPhase（下面 PHASE_LABEL 的 Record 键要用），
+// 而 `export type { ... } from` 只再导出、不引入本地作用域，所以额外 import 一次。
+import type { ViewPhase } from '@texas/shared';
 
-export type { Card, LegalActions };
+export type {
+  ActionEvent,
+  SeatView,
+  View,
+  ViewPhase,
+  ViewRules,
+} from '@texas/shared';
 
-export interface SeatView {
-  seat: number;
-  name: string;
-  stack: number;
-  bet: number;
-  committed: number;
-  folded: boolean;
-  allIn: boolean;
-  inHand: boolean;
-  acted: boolean;
-  lastAction: string | null;
-  isTurn: boolean;
-  bot: boolean;
-  connected: boolean;
-  ready: boolean;
-  /** 生涯净胜；没账号的座位为 null */
-  career: number | null;
-  /** 摊牌后公开 */
-  hole: Card[] | null;
-  handLabel: string | null;
-  won: number;
-}
-
-export type ViewPhase = 'waiting' | 'preflop' | 'flop' | 'turn' | 'river' | 'handover';
-
-export interface ActionEvent {
-  seq: number;
-  type: 'action' | 'street' | 'handover';
-  seat?: number;
-  kind?: string;
-  amount?: number;
-  board?: number;
-}
-
-export interface View {
-  phase: ViewPhase;
-  you: number;
-  roomCode: string;
-  handNo: number;
-  yourHole: Card[];
-  board: Card[];
-  pot: number;
-  seats: SeatView[];
-  turn: number | null;
-  legal: (LegalActions & { isTurn: boolean }) | null;
-  button: number;
-  blinds: { sb: number; bb: number; sbSeat: number; bbSeat: number };
-  result: null | {
-    reason: string;
-    awards: { seat: number; amount: number; label: string }[];
-    showdown: { seat: number; hole: Card[]; best: Card[]; label: string; won: number }[] | null;
-  };
-  eventLog: string[];
-  events: ActionEvent[];
-  rulesNote: string;
-  rules: { blindLevel: string; sb: number; bb: number; startingStack: number; summary: string };
-  practice: boolean;
-  hasAi: boolean;
-  aiFill: boolean;
-  emptySeats: number;
-  nextInMs: number | null;
-  handDelta: number | null;
-}
+// 这两个来自规则引擎，历史上前端也从这里取，保持一致再导出一次。
+export type { Card, LegalActions } from '@texas/rules';
 
 export const SUIT_CHAR: Record<Suit, string> = { S: '♠', H: '♥', C: '♣', D: '♦' };
 export const isRed = (s: Suit) => s === 'H' || s === 'D';
