@@ -24,7 +24,7 @@ import { buildView } from './views.ts';
 import type { View } from './views.ts';
 import { clearRoom, enterRoom, leaveRoom } from './presence.ts';
 import type { PublicRules } from './rules-options.ts';
-import { rulesSummary, sanitizeRules, toRuleSet } from './rules-options.ts';
+import { MAX_SEATS, rulesSummary, sanitizeRules, toRuleSet } from './rules-options.ts';
 import { COOKIE_NAME, parseCookies, resolveSession } from './auth/session.ts';
 import type { SessionUser } from './auth/session.ts';
 import { careerOf, recordHand } from './db.ts';
@@ -40,7 +40,12 @@ const TAKEOVER_DELAY_MS = 3_000;
 const RECONNECT_SEC = 60;
 /** 一手结束后到下一手开始的间隔（够看清摊牌） */
 const NEXT_HAND_MS = Number(process.env.TEXAS_NEXT_MS ?? 8_000);
-const SEAT_COUNT = 6;
+/**
+ * 运行时数组的物理长度（= Colyseus 的 maxClients）。
+ * 真实能坐几个人由 `GameRuntime.seatCount` 决定，它来自房规，可以开局前改。
+ * 这样"改人数"只是改一个上限，不用重新分配任何数组、也不会丢筹码。
+ */
+const SEAT_CAPACITY = MAX_SEATS;
 const AI_NAMES = ['AI·阿良', 'AI·小陈', 'AI·老王', 'AI·阿珍', 'AI·大熊'];
 
 // ActionEvent 的契约定义在 @texas/shared（与前端同一份），这里只再导出，不改形状。
@@ -58,22 +63,21 @@ export class GameRuntime {
   rules: PublicRules;
   readonly practice: boolean;
   readonly aiFill: boolean;
-  readonly seatCount = SEAT_COUNT;
 
   state: GameState | null = null;
   /** 筹码的"手间"真值：每手结束从这里回写，下一手从这里发牌 */
-  stacks: number[] = new Array(SEAT_COUNT).fill(0);
-  clients: (Client | null)[] = new Array(SEAT_COUNT).fill(null);
-  bots: boolean[] = new Array(SEAT_COUNT).fill(false);
-  ready: boolean[] = new Array(SEAT_COUNT).fill(false);
-  seatNames: string[] = new Array(SEAT_COUNT).fill('空位');
-  seatUsers: (SeatUser | null)[] = new Array(SEAT_COUNT).fill(null);
+  stacks: number[] = new Array(SEAT_CAPACITY).fill(0);
+  clients: (Client | null)[] = new Array(SEAT_CAPACITY).fill(null);
+  bots: boolean[] = new Array(SEAT_CAPACITY).fill(false);
+  ready: boolean[] = new Array(SEAT_CAPACITY).fill(false);
+  seatNames: string[] = new Array(SEAT_CAPACITY).fill('空位');
+  seatUsers: (SeatUser | null)[] = new Array(SEAT_CAPACITY).fill(null);
 
   /** 本手开始时坐着的账号 / AI 快照 —— 结算按这个算 */
-  roundUsers: (SeatUser | null)[] = new Array(SEAT_COUNT).fill(null);
-  roundBots: boolean[] = new Array(SEAT_COUNT).fill(false);
-  handStartStacks: number[] = new Array(SEAT_COUNT).fill(0);
-  handDelta: number[] = new Array(SEAT_COUNT).fill(0);
+  roundUsers: (SeatUser | null)[] = new Array(SEAT_CAPACITY).fill(null);
+  roundBots: boolean[] = new Array(SEAT_CAPACITY).fill(false);
+  handStartStacks: number[] = new Array(SEAT_CAPACITY).fill(0);
+  handDelta: number[] = new Array(SEAT_CAPACITY).fill(0);
 
   phase: 'waiting' | 'ingame' = 'waiting';
   matchOver = false;
@@ -89,6 +93,17 @@ export class GameRuntime {
     this.rules = rules;
     this.practice = practice;
     this.aiFill = practice || aiFill;
+  }
+
+  /**
+   * 这桌有几个座位（2~6）。
+   *
+   * 唯一的真相是房规里的 `seatCount` —— 所有遍历座位的地方都读这个 getter，
+   * 所以房主把 6 人改成 4 人时，join 可用座位、AI 补位数量、视图下发的座位数、
+   * 前端画的座位圈会一起变，没有第二处需要同步。
+   */
+  get seatCount(): number {
+    return this.rules.seatCount;
   }
 
   emit(e: Omit<ActionEvent, 'seq'>): void {
@@ -140,7 +155,14 @@ export class GameRuntime {
   rulesNote(): string {
     const r = this.rules;
     const aiNote = this.practice ? '单人练习（不计生涯）' : this.roundHasAi() ? '本手有 AI（不计生涯）' : null;
-    return [aiNote, `盲注 ${r.sb}/${r.bb}`, `带入 ${r.startingStack}`, '无限注 · 边池自动结算', '30 秒不action自动过牌/弃牌']
+    return [
+      aiNote,
+      `${r.seatCount} 人桌`,
+      `盲注 ${r.sb}/${r.bb}`,
+      `带入 ${r.startingStack}`,
+      '无限注 · 边池自动结算',
+      '30 秒不action自动过牌/弃牌',
+    ]
       .filter(Boolean)
       .join(' · ');
   }
@@ -152,13 +174,40 @@ export class GameRuntime {
   setRules(next: PublicRules): void {
     this.rules = next;
     if (this.state === null) {
-      for (let s = 0; s < this.seatCount; s++) if (this.stacks[s] > 0) this.stacks[s] = next.startingStack;
+      for (let s = 0; s < this.stacks.length; s++) if (this.stacks[s] > 0) this.stacks[s] = next.startingStack;
     }
+  }
+
+  /** 座位是否在"这桌的座位数"范围内（改小人数后，超出范围的座位就算空着） */
+  inRange(seat: number): boolean {
+    return seat >= 0 && seat < this.seatCount;
+  }
+
+  /**
+   * 把超出座位数范围的人/机器人请出去（房主开局前把 6 人改成 4 人时用）。
+   *
+   * 返回被清掉的**真人连接**（要由调用方发提示并踢下线）。
+   * 注意这里会把 clients[seat] 置空，所以先收集连接再清空 —— 反过来就永远踢不掉人。
+   */
+  evictOutOfRange(): { seat: number; client: Client }[] {
+    const kicked: { seat: number; client: Client }[] = [];
+    for (let s = this.seatCount; s < this.seatNames.length; s++) {
+      if (!this.occupied(s)) continue;
+      const client = this.clients[s];
+      if (client) kicked.push({ seat: s, client });
+      this.bots[s] = false;
+      this.clients[s] = null;
+      this.seatUsers[s] = null;
+      this.ready[s] = false;
+      this.stacks[s] = 0;
+      this.seatNames[s] = '空位';
+    }
+    return kicked;
   }
 }
 
 export class TexasRoom extends Room {
-  override maxClients = SEAT_COUNT;
+  override maxClients = SEAT_CAPACITY;
   override autoDispose = false;
   private g!: GameRuntime;
   private actionTimer: ReturnType<typeof setTimeout> | null = null;
@@ -217,7 +266,10 @@ export class TexasRoom extends Room {
     const seat = this.g.freeSeat(this.g.phase === 'waiting');
     if (seat === -1) {
       client.send('error', {
-        msg: this.g.phase === 'ingame' ? '这一手正在打，等打完再进来' : '房间满了（6 人）',
+        msg:
+          this.g.phase === 'ingame'
+            ? '这一手正在打，等打完再进来'
+            : `房间满了（${this.g.seatCount} 人）`,
       });
       client.leave();
       return;
@@ -434,11 +486,42 @@ export class TexasRoom extends Room {
       client.send('error', { msg: '只有房主能改房规。' });
       return;
     }
-    if (this.g.state !== null) {
-      client.send('error', { msg: '已经开打了，房规不能再改 —— 想换盲注请开新房。' });
+
+    const next = sanitizeRules(msg?.rules);
+    // 盲注只能在第一手之前改：改了盲注等于换了张桌子，而且是局中重新定价
+    if (this.g.state !== null && next.blindLevel !== this.g.rules.blindLevel) {
+      client.send('error', { msg: '已经开打了，盲注不能再改 —— 想换盲注请开新房。' });
       return;
     }
-    this.g.setRules(sanitizeRules(msg?.rules));
+    // 座位数可以局间改（别人打完这手走了以后调），但不能在牌局进行中改
+    if (this.g.phase === 'ingame') {
+      client.send('error', { msg: '这一手还没打完，等打完再改人数。' });
+      return;
+    }
+    // 房主自己正好坐在要砍掉的位置上：不替他做决定，让他先想清楚
+    if (this.g.hostSeat >= next.seatCount) {
+      client.send('error', {
+        msg: `你现在坐在 ${this.g.hostSeat + 1} 号位，改成 ${next.seatCount} 人桌会把你自己的座位砍掉 —— 换个更小的人数不了，请开新房。`,
+      });
+      return;
+    }
+
+    const before = this.g.seatCount;
+    this.g.setRules(next);
+
+    // 6 人改成 4 人时，坐在 5、6 号位的人/机器人得先请出去，否则视图里凭空少俩座位
+    const kicked = this.g.evictOutOfRange();
+    for (const { seat: gone, client } of kicked) {
+      // 先把他从"座位归属"里摘掉，onLeave 就不会再当成"断线待重连"处理
+      client.send('error', { msg: `房主把桌子改成了 ${this.g.seatCount} 人，${gone + 1} 号位的座位已回收。` });
+      client.leave();
+    }
+    if (this.g.hostSeat >= this.g.seatCount) this.g.hostSeat = 0;
+
+    if (before !== this.g.seatCount) {
+      this.g.state?.log.push(`房主把桌子改成了 ${this.g.seatCount} 人桌`);
+      this.clock.setTimeout(() => this.maybeStart(), 30);
+    }
     this.pushAll();
   }
 
@@ -576,8 +659,10 @@ export class TexasRoom extends Room {
     }
     this.g.nextHandAt = null;
 
-    const names = [...this.g.seatNames];
-    const stacks = this.g.stacks.map((s, i) => (this.g.occupied(i) ? s : 0));
+    // 只把"这桌的座位数"范围内的座位交给规则引擎：改小人数后，
+    // 数组尾巴上的残留座位不进牌局，也不会出现在按钮位顺延里
+    const names = this.g.seatNames.slice(0, this.g.seatCount);
+    const stacks = names.map((_n, i) => (this.g.occupied(i) ? this.g.stacks[i] : 0));
     const players = stacks.filter((s) => s > 0).length;
     if (players < 2) {
       this.g.phase = 'waiting';
@@ -601,7 +686,7 @@ export class TexasRoom extends Room {
     this.g.state = st;
     this.g.phase = 'ingame';
     this.g.handStartStacks = stacks.map((s) => s);
-    this.g.handDelta = new Array(this.g.seatCount).fill(0);
+    this.g.handDelta = new Array(this.g.seatNames.length).fill(0);
     this.g.roundUsers = this.g.seatUsers.map((u) => (u ? { ...u } : null));
     this.g.roundBots = [...this.g.bots];
     this.g.button = st.button;

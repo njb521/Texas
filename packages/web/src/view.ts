@@ -52,5 +52,19 @@ export const PHASE_SHORT: Record<ViewPhase, string> = {
   handover: '结算',
 };
 
-/** 相对座位的方位名 */
-export const REL_NAME = ['你', '下家', '下下家', '对家', '上上家', '上家'];
+/**
+ * 相对座位的方位名。
+ *
+ * 座位数可变（2~6），所以不能写死 6 个名字：单挑时对手就是"对家"，
+ * 三人桌是"下家 / 上家"。按这桌实际人数现算，人数一变名字跟着变。
+ */
+export function relName(rel: number, total: number): string {
+  const n = Math.max(total, 2);
+  const r = ((rel % n) + n) % n;
+  if (r === 0) return '你';
+  if (n === 2) return '对家';
+  if (n === 3) return r === 1 ? '下家' : '上家';
+  if (n === 4) return r === 1 ? '下家' : r === 2 ? '对家' : '上家';
+  const names = ['你', '下家', '下下家', '对家', '上上家', '上家'];
+  return names[r] ?? `第 ${r} 家`;
+}

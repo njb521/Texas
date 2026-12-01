@@ -87,6 +87,7 @@ export function buildView(g: GameRuntime, seat: number): View {
     events: [...g.events],
     rulesNote: g.rulesNote(),
     rules: { ...g.rules, summary: rulesSummary(g.rules) },
+    isHost: g.hostSeat === seat,
     practice: g.practice,
     hasAi: g.roundHasAi(),
     aiFill: g.aiFill,

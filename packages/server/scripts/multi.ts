@@ -42,9 +42,11 @@ async function main(): Promise<void> {
   const [ta, tb] = await Promise.all([register('甲'), register('乙')]);
   const code = String(Math.floor(Math.random() * 900000 + 100000));
 
-  const a: Room = await new Client(WS).joinOrCreate('texas', { code, token: ta });
+  // 开一间 3 人桌：验证"座位数可配"真的下发到视图，而不是写死 6
+  const SEATS = 3;
+  const a: Room = await new Client(WS).joinOrCreate('texas', { code, token: ta, rules: { seatCount: SEATS } });
   const b: Room = await new Client(WS).joinOrCreate('texas', { code, token: tb });
-  console.log(`✓ 两人进房 ${code}`);
+  console.log(`✓ 两人进房 ${code}（${SEATS} 人桌）`);
 
   let viewA: View | null = null;
   let viewB: View | null = null;
@@ -56,6 +58,37 @@ async function main(): Promise<void> {
   b.send('ready', { ready: false });
   await new Promise((r) => setTimeout(r, 800));
   assert(viewA && viewB, '两边都该收到首帧视图');
+
+  // 建房的房规要生效：两人看到的座位数都必须是 3，且只有两个空位
+  assert(viewA!.seats.length === SEATS, `房主该看到 ${SEATS} 个座位，实际 ${viewA!.seats.length}`);
+  assert(viewB!.seats.length === SEATS, `后进的该看到 ${SEATS} 个座位，实际 ${viewB!.seats.length}`);
+  assert(viewA!.emptySeats === SEATS - 2, `3 人桌坐两人应该还剩 ${SEATS - 2} 个空位，实际 ${viewA!.emptySeats}`);
+  assert(viewA!.rules.seatCount === SEATS, '房规里的座位数没下发');
+  assert(viewA!.isHost && !viewB!.isHost, '房主标记不对：只有建房的第一个人才是房主');
+  console.log(`✓ 座位数下发正确（${SEATS} 人桌，还剩 ${viewA!.emptySeats} 个空位）`);
+
+  // 非房主改房规必须被拒
+  let denied = '';
+  b.onMessage('error', (e: { msg: string }) => {
+    denied = e.msg;
+  });
+  b.send('setRules', { rules: { blindLevel: '10/20', seatCount: 6 } });
+  await new Promise((r) => setTimeout(r, 300));
+  assert(denied.includes('房主'), `非房主改房规该被拒，实际提示：${denied || '（没有提示）'}`);
+  assert(viewA!.seats.length === SEATS, '非房主发起的改房规不该生效');
+  console.log('✓ 只有房主能改房规');
+
+  // 房主把 3 人桌改成 5 人桌：两边视图的座位数都要跟着变
+  a.send('setRules', { rules: { blindLevel: '10/20', seatCount: 5 } });
+  await new Promise((r) => setTimeout(r, 400));
+  assert(viewA!.seats.length === 5, `改成 5 人桌后房主该看到 5 个座位，实际 ${viewA!.seats.length}`);
+  assert(viewB!.seats.length === 5, `改成 5 人桌后另一个玩家该看到 5 个座位，实际 ${viewB!.seats.length}`);
+  console.log('✓ 房主改人数后，所有人的视图座位数同步变化');
+
+  // 改回 3 人桌，好在更小的桌上验证后面的开局与摊牌
+  a.send('setRules', { rules: { blindLevel: '10/20', seatCount: SEATS } });
+  await new Promise((r) => setTimeout(r, 400));
+  assert(viewA!.seats.length === SEATS, '改回 3 人桌失败');
 
   // 都点准备 → 开局
   a.send('ready', { ready: true });

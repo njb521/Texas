@@ -106,7 +106,7 @@ export function Auth({ onDone }: { onDone: (me: Me) => void }): ReactElement {
         <h1 className="brand">
           <span className="suit red">♥</span>德州
         </h1>
-        <p className="lobby-sub">六人桌 · 无限注 · 边池自动结算</p>
+        <p className="lobby-sub">2–6 人桌 · 无限注 · 边池自动结算</p>
 
         <div className="tabs">
           <button type="button" className={mode === 'login' ? 'on' : ''} onClick={() => setMode('login')}>

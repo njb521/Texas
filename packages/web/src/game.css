@@ -516,6 +516,9 @@ input[type="range"] {
   align-items: center;
   gap: 3px;
   width: 96px;
+  /* 座位宽度的一半。Table.tsx 的 seatPos() 用它把横向位置 clamp 在可视区内，
+     所以改座位宽度时这里必须跟着改（宽屏/窄屏的覆盖见文件末尾的媒体查询） */
+  --seat-half: 48px;
   transition: opacity 0.2s;
 }
 .seat.turn .seat-plate {
@@ -537,6 +540,7 @@ input[type="range"] {
 }
 .seat.hero {
   width: 118px;
+  --seat-half: 59px;
 }
 .seat.winner .seat-plate {
   border-color: var(--gold);
@@ -1361,6 +1365,7 @@ input[type="range"] {
   }
   .seat {
     width: 124px;
+    --seat-half: 62px;
   }
   .seat-cards {
     height: 56px;
@@ -1397,6 +1402,7 @@ input[type="range"] {
   }
   .seat {
     width: 112px;
+    --seat-half: 56px;
   }
   .seat-cards {
     height: 50px;
@@ -1446,6 +1452,7 @@ input[type="range"] {
 @media (max-width: 400px) {
   .seat {
     width: 82px;
+    --seat-half: 41px;
   }
   /* 五张公共牌必须挤在左右两家之间：牌宽再收一档，否则会压到座位牌上 */
   .board .pcard {

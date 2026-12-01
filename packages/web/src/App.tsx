@@ -39,6 +39,8 @@ const GONE_CODES = new Set([4212, 4213, 4214]);
 const isGone = (e: unknown): boolean => GONE_CODES.has((e as { code?: number })?.code ?? 0);
 
 const LEVELS = ['10/20', '25/50', '50/100', '100/200'];
+/** 座位数可选范围：2 人（单挑）到 6 人满桌 */
+const SEAT_CHOICES = [2, 3, 4, 5, 6];
 
 export function App(): ReactElement {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -73,6 +75,7 @@ function Lobby({ me, onMe }: { me: Me; onMe: (m: Me | null) => void }): ReactEle
   const [reconnecting, setReconnecting] = useState(false);
   const [aiFill, setAiFill] = useState(stored('texas.aifill', false));
   const [level, setLevel] = useState(stored('texas.level', '10/20'));
+  const [seats, setSeats] = useState(stored('texas.seats', 6));
   const [showStats, setShowStats] = useState(false);
   const [online, setOnline] = useState<PresenceRow[] | null>(null);
   const roomRef = useRef<Room | null>(null);
@@ -117,6 +120,10 @@ function Lobby({ me, onMe }: { me: Me; onMe: (m: Me | null) => void }): ReactEle
   useEffect(() => {
     localStorage.setItem('texas.level', JSON.stringify(level));
   }, [level]);
+
+  useEffect(() => {
+    localStorage.setItem('texas.seats', JSON.stringify(seats));
+  }, [seats]);
 
   const bind = (room: Room): void => {
     roomRef.current = room;
@@ -216,7 +223,7 @@ function Lobby({ me, onMe }: { me: Me; onMe: (m: Me | null) => void }): ReactEle
         code: roomCode,
         solo,
         aiFill: !solo && aiFill,
-        rules: { blindLevel: level },
+        rules: { blindLevel: level, seatCount: seats },
       });
       bind(room);
       localStorage.setItem('texas.code', JSON.stringify(roomCode));
@@ -279,7 +286,7 @@ function Lobby({ me, onMe }: { me: Me; onMe: (m: Me | null) => void }): ReactEle
           <h1 className="brand">
             <span className="suit red">♥</span>德州
           </h1>
-          <p className="lobby-sub">六人桌 · 无限注 · 边池自动结算</p>
+          <p className="lobby-sub">2–6 人桌 · 无限注 · 边池自动结算</p>
 
           <div className="me-bar">
             <span className="me-name">{me.user.username}</span>
@@ -306,6 +313,15 @@ function Lobby({ me, onMe }: { me: Me; onMe: (m: Me | null) => void }): ReactEle
           </div>
           <p className="hint">盲注级别 · 带入固定 100 个大盲</p>
 
+          <div className="seg">
+            {SEAT_CHOICES.map((n) => (
+              <button key={n} className={seats === n ? 'on' : ''} onClick={() => setSeats(n)}>
+                {n} 人
+              </button>
+            ))}
+          </div>
+          <p className="hint">座位数 · 房主开局前还能改</p>
+
           <button className="primary" onClick={() => void connect(randomCode())}>
             创建房间（联机）
           </button>
@@ -314,7 +330,7 @@ function Lobby({ me, onMe }: { me: Me; onMe: (m: Me | null) => void }): ReactEle
             <span>人不够时让 AI 补位（有空位就能开打）</span>
           </label>
 
-          <button onClick={() => void connect(randomCode(), { solo: true })}>单人练习 · 打 5 个 AI</button>
+          <button onClick={() => void connect(randomCode(), { solo: true })}>单人练习 · 满桌 AI 对打</button>
 
           <div className="join-row">
             <input

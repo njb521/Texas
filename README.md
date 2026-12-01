@@ -1,12 +1,13 @@
-# 德州扑克 · 六人桌
+# 德州扑克 · 2~6 人桌
 
 一个可以和朋友联机打的无限注德州扑克（Texas Hold'em）。同一套规则引擎跑在服务端，
 浏览器里只负责"显示"和"发意图"—— 别人手牌永远不会下发到你的设备上。
 
-- 六人桌，无限注，盲注 10/20 起，可换 25/50、50/100、100/200
+- **人数 2~6 自由可调**：建房时选人数，房里房主也能随时改（单挑到六人桌都行）
+- 无限注，盲注 10/20 起，可换 25/50、50/100、100/200
 - 完整下注规则：最小加注、短码全下、边池（side pot）、平分与零头
 - 断线 60 秒内可以回到原座位，期间不会把牌桌卡死
-- 单人练习：5 个机器人，蒙特卡洛算胜率的打法
+- 单人练习：机器人自动补满座位，蒙特卡洛算胜率的打法
 - 牌桌内文字聊天（顶栏「聊天」，未读有小红点）
 - 账号 + 生涯净胜 + 排行榜 + 每手历史（`node:sqlite`，零外部服务）
 
@@ -45,15 +46,17 @@ packages/
     src/pot.ts           边池切分与派彩（含平分零头规则）
     src/game.ts          一手牌的状态机：盲注 → 翻前 → 翻牌 → 转牌 → 河牌 → 摊牌
     src/ai.ts            机器人：蒙特卡洛胜率 + 一点性格
-    cli/sim.ts           万台模拟（筹码守恒 / 死局检测）
+    cli/sim.ts           机器人压测（2~6 人桌各一档，查筹码守恒 / 死局）
     test/                node:test 用例
   server/                Colyseus 房间 + 账号接口 + 静态文件
-    src/room.ts          房间：座位、准备、托管、重连、结算入库
+    src/room.ts          房间：座位、准备、托管、重连、结算入库；seatCount 决定本桌几人
     src/views.ts         为每个座位单独构建"可见视图"（安全边界在这里）
+    src/rules-options.ts 盲注档位 + 座位数白名单
     src/db.ts            SQLite：用户、生涯、每手记录
     src/api.ts           注册 / 登录 / 战绩 / 排行榜 / 在线列表
-    scripts/e2e.ts       单人全链路自测
+    scripts/e2e.ts       单人全链路自测（可带参数：手数、座位数）
     scripts/multi.ts     双人视图隔离自测
+    scripts/seats.ts     座位数 2~6 的房间逻辑自测
   web/                   React + Vite
     src/Table.tsx        牌桌（含聊天抽屉）
     src/App.tsx          登录、大厅、连接与重连
@@ -90,18 +93,20 @@ packages/
 
 ```bash
 npm test                       # 规则引擎 32 个用例（牌型/边池/下注/机器人）
-npm run sim                    # 2000 手机器人对战（约 90s）；npm run sim -- 300 是快速版
+npm run sim                    # 2000 手机器人对战（约 90s，2~6 人桌各跑一档）；npm run sim -- 300 是快速版
 npm run typecheck              # 四个包的 TypeScript 类型检查
-npm run e2e                    # 单人：注册 → 进房 → 打 3 手
+npm run e2e                    # 单人：注册 → 进房 → 打 3 手；可带参数 npm run e2e -- 3 4
 npm run multi                  # 双人：验证"看不到对手手牌"
+npm run seats                  # 座位数：2~6 建房、改小踢人、越界收敛、单挑盲注位置
 ```
 
-跑 `e2e` / `multi` 时把服务端调快一点：
+跑 `e2e` / `multi` / `seats` 时把服务端调快一点：
 
 ```bash
 TEXAS_AI_MS=30 TEXAS_NEXT_MS=400 PORT=3100 npm start
 TEXAS_BASE=http://localhost:3100 npm run e2e
 TEXAS_BASE=http://localhost:3100 npm run multi
+TEXAS_BASE=http://localhost:3100 npm run seats
 ```
 
 ## 账号与数据
@@ -119,4 +124,4 @@ TEXAS_BASE=http://localhost:3100 npm run multi
 | `README.md` | 玩家 / 使用者 | 怎么跑、玩什么、规则取舍 |
 | `启动.cmd` | Windows 用户 | 双击即开（装依赖 → 构建 → 起服务 → 开浏览器） |
 | `AGENTS.md` | 自动化 agent | 约束、禁令、改动配方、验收门 |
-| `开发交接文档.md` | 接手的人 | 架构、协议、10 个坑、TODO 与落点 |
+| `开发交接文档.md` | 接手的人 | 架构、协议、13 个坑、TODO 与落点 |

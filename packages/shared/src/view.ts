@@ -10,12 +10,14 @@
 
 import type { Card, LegalActions, Phase } from '@texas/rules';
 
-/** 房规：盲注档位经白名单收敛后的结果（服务端与客户端看到的是同一份） */
+/** 房规：盲注档位与座位数经白名单收敛后的结果（服务端与客户端看到的是同一份） */
 export interface PublicRules {
   blindLevel: string;
   sb: number;
   bb: number;
   startingStack: number;
+  /** 本桌座位数（2~6）。只影响下发几个座位，筹码数组始终按最大座数分配 */
+  seatCount: number;
 }
 
 /** 下发的房规 = 房规 + 一句给人看的摘要 */
@@ -77,6 +79,8 @@ export interface View {
   readonly events: readonly ActionEvent[];
   readonly rulesNote: string;
   readonly rules: ViewRules;
+  /** 自己是不是房主（只有房主能改房规、叫 AI 补位、立即开下一手） */
+  readonly isHost: boolean;
   readonly practice: boolean;
   readonly hasAi: boolean;
   readonly aiFill: boolean;

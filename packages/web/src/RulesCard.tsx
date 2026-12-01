@@ -27,7 +27,11 @@ A 可当 1 连成 A2345，那是"5 高"的最小顺子
 
 操作：
 弃牌 / 过牌 / 跟注 / 加注 / 全下
-30 秒不操作自动过牌（能免费看牌）或弃牌`;
+30 秒不操作自动过牌（能免费看牌）或弃牌
+
+人数：
+2~6 人桌，房主可在大厅或牌桌里随时改
+单挑时按钮位同时也是小盲，按钮左手边是大盲`;
 
 export function RulesCard(): ReactElement {
   return <pre className="rules-card">{RULES_TEXT}</pre>;

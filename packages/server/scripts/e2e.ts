@@ -6,7 +6,11 @@
  *
  * 用法（服务端建议用快节奏跑）：
  *   TEXAS_AI_MS=30 TEXAS_NEXT_MS=400 npm start
- *   node packages/server/scripts/e2e.ts
+ *   node packages/server/scripts/e2e.ts            # 6 人桌打 3 手
+ *   node packages/server/scripts/e2e.ts 5          # 打 5 手
+ *   node packages/server/scripts/e2e.ts 5 2        # 5 手 · 2 人单挑桌
+ *
+ * 地址走环境变量 TEXAS_BASE，不占命令行参数（参数留给手数与人数）。
  */
 
 import { Client } from 'colyseus.js';
@@ -16,6 +20,16 @@ import type { View } from '../src/views.ts';
 const BASE = process.env.TEXAS_BASE ?? 'http://localhost:3000';
 const WS = BASE.replace(/^http/, 'ws');
 const HANDS = Number(process.argv[2] ?? 3);
+/** 单人练习桌坐几个人（2~6）。默认满桌，也可以传 2 验证单挑。 */
+const SEATS = Number(process.argv[3] ?? 6);
+
+// 参数打错（比如把地址塞进 argv[2]）会让 HANDS 变 NaN，脚本会一直等下去而不报错
+if (!Number.isInteger(HANDS) || HANDS < 1) {
+  throw new Error(`第二个参数是手数，要给正整数，收到 ${JSON.stringify(process.argv[2])}`);
+}
+if (!Number.isInteger(SEATS) || SEATS < 2 || SEATS > 6) {
+  throw new Error(`第三个参数是座位数（2~6），收到 ${JSON.stringify(process.argv[3])}`);
+}
 
 interface Creds {
   cookie: string;
@@ -67,8 +81,13 @@ async function main(): Promise<void> {
 
   const client = new Client(WS);
   const code = String(Math.floor(Math.random() * 900000 + 100000));
-  const room: Room = await client.joinOrCreate('texas', { code, solo: true, token: creds.token });
-  console.log(`✓ 进房 ${code}（单人练习）`);
+  const room: Room = await client.joinOrCreate('texas', {
+    code,
+    solo: true,
+    token: creds.token,
+    rules: { seatCount: SEATS },
+  });
+  console.log(`✓ 进房 ${code}（单人练习 · ${SEATS} 人桌）`);
 
   let hands = 0;
   let actions = 0;
@@ -78,12 +97,29 @@ async function main(): Promise<void> {
   const chatMark = `e2e聊天${Math.floor(Math.random() * 9000 + 1000)}`;
   let chatSent = false;
   let chatEchoed = false;
+  /** 座位数断言：首帧就要核对一次，别等到打完才发现桌子不是我们要的 */
+  let seatsChecked = false;
 
   await new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error(`超时：只打了 ${hands} 手`)), 180_000);
 
     room.onMessage('error', (e: { msg: string }) => console.error('  服务端提示：', e.msg));
     room.onMessage('view', (v: View) => {
+      // 座位数是房规的一部分：单人练习房按建房时给的人数把其余空位填成 AI
+      if (!seatsChecked) {
+        seatsChecked = true;
+        if (v.seats.length !== SEATS) {
+          reject(new Error(`座位数不对：要 ${SEATS} 人桌，实际下发 ${v.seats.length} 个座位`));
+          return;
+        }
+        const others = v.seats.filter((s) => s.seat !== v.you);
+        const aiCount = others.filter((s) => s.bot).length;
+        if (aiCount !== others.length) {
+          reject(new Error(`单人练习房其余 ${others.length} 个座位都该是 AI，实际只有 ${aiCount} 个`));
+          return;
+        }
+        console.log(`✓ ${SEATS} 人桌：其余 ${others.length} 个座位全部填成 AI`);
+      }
       // 收到第一帧视图就发一条聊天：验证 chat 消息 → log → 视图回推这条链路
       if (!chatSent) {
         chatSent = true;

@@ -6,7 +6,9 @@ import type { SeatView, View } from './view.ts';
 import { isMuted, setMuted, sfx } from './sound.ts';
 import { RulesCard } from './RulesCard.tsx';
 
-const SEATS = 6;
+// 座位数不再写死：桌上一共几个座位一律从 view.seats.length 现取（2~6 由房规决定）
+const MIN_SEATS = 2;
+const MAX_SEATS = 6;
 
 // ── 聊天 ────────────────────────────────────────────────
 // 服务端 handleChat 把消息写进 state.log，格式固定为 "💬 名字: 文本"
@@ -59,11 +61,23 @@ function mergeChat(prev: ChatLine[], next: ChatLine[], keep: number): ChatLine[]
   return next.slice(-keep);
 }
 
-/** 座位在椭圆上的位置：rel 0 = 我（底部），顺时针 */
-function seatPos(rel: number): CSSProperties {
-  const angle = Math.PI / 2 + (rel * 2 * Math.PI) / SEATS;
+/**
+ * 座位在椭圆上的位置：rel 0 = 我（底部），顺时针。
+ *
+ * `total` 是这桌实际有几个座位（2~6，由房规决定），不是恒定的 6：
+ * 2 人桌就是我在下、对手在正上方；3 人桌是匀分三个角。
+ * 半径也跟着收一点 —— 人少时座位更大更松，人多了往外撑。
+ *
+ * 横向必须 clamp：半径为 44% 时，4 人桌的左右两家正好落在 6% / 94%，
+ * 在 375px 的小屏上座位会被推出视口（实测座位左边缘到 -9px）。
+ * 上下是 37%，窄屏上也还留得住，所以只夹水平方向。
+ * `--seat-half` 由 CSS 按断点给（座位宽度的一半），别在这里写死像素。
+ */
+function seatPos(rel: number, total: number): CSSProperties {
+  const angle = Math.PI / 2 + (rel * 2 * Math.PI) / Math.max(total, 1);
+  const x = 50 + 44 * Math.cos(angle);
   return {
-    left: `${50 + 44 * Math.cos(angle)}%`,
+    left: `clamp(calc(var(--seat-half) + 6px), ${x}%, calc(100% - var(--seat-half) - 6px))`,
     top: `${50 + 37 * Math.sin(angle)}%`,
   };
 }
@@ -138,15 +152,17 @@ export function Table({
   const legal = view.legal;
   const myTurn = !!legal?.isTurn && view.phase !== 'handover';
   const toCall = legal?.toCall ?? 0;
+  /** 房主在等开局时能改房规（服务端还会校验"房主 + 不在牌局中"） */
+  const canEditRules = view.isHost;
 
-  const opponents = useMemo(
-    () =>
-      view.seats
-        .filter((s) => s.seat !== view.you)
-        .map((s) => ({ s, rel: (s.seat - view.you + SEATS) % SEATS }))
-        .sort((a, b) => a.rel - b.rel),
-    [view.seats, view.you],
-  );
+  const opponents = useMemo(() => {
+    // 座位总数由服务端下发（2~6），不是编译期常量 —— 2 人桌就只有一个对手
+    const total = Math.max(view.seats.length, 1);
+    return view.seats
+      .filter((s) => s.seat !== view.you)
+      .map((s) => ({ s, rel: (s.seat - view.you + total) % total }))
+      .sort((a, b) => a.rel - b.rel);
+  }, [view.seats, view.you]);
 
   // 换手 / 换人行动时收起加注面板
   useEffect(() => {
@@ -416,7 +432,7 @@ export function Table({
               key={s.seat}
               s={s}
               rel={rel}
-              style={seatPos(rel)}
+              style={seatPos(rel, view.seats.length)}
               isButton={view.button === s.seat}
               isWinner={winners.has(s.seat)}
             />
@@ -557,7 +573,7 @@ export function Table({
           <div className="modal-box">
             <h3>{view.emptySeats > 0 ? `还差 ${view.emptySeats} 个座位` : '人齐了'}</h3>
             <p className="dim">
-              已到 {SEATS - view.emptySeats}/{SEATS}：
+              已到 {view.seats.length - view.emptySeats}/{view.seats.length}：
               {view.seats
                 .filter((s) => s.name !== '空位')
                 .map((s) => s.name)
@@ -565,18 +581,39 @@ export function Table({
             </p>
             <p className="dim">房规：{view.rules.summary}</p>
 
-            {view.you === 0 && view.handNo === 0 && (
-              <div className="seg">
-                {['10/20', '25/50', '50/100', '100/200'].map((lv) => (
-                  <button
-                    key={lv}
-                    className={view.rules.blindLevel === lv ? 'on' : ''}
-                    onClick={() => send('setRules', { rules: { blindLevel: lv } })}
-                  >
-                    {lv}
-                  </button>
-                ))}
-              </div>
+            {canEditRules && (
+              <>
+                <span className="dim">盲注</span>
+                <div className="seg">
+                  {['10/20', '25/50', '50/100', '100/200'].map((lv) => (
+                    <button
+                      key={lv}
+                      className={view.rules.blindLevel === lv ? 'on' : ''}
+                      onClick={() => send('setRules', { rules: { blindLevel: lv, seatCount: view.seats.length } })}
+                    >
+                      {lv}
+                    </button>
+                  ))}
+                </div>
+
+                <span className="dim">人数</span>
+                <div className="seg">
+                  {Array.from({ length: MAX_SEATS - MIN_SEATS + 1 }, (_v, i) => MIN_SEATS + i).map((n) => (
+                    <button
+                      key={n}
+                      className={view.seats.length === n ? 'on' : ''}
+                      onClick={() => send('setRules', { rules: { blindLevel: view.rules.blindLevel, seatCount: n } })}
+                    >
+                      {n} 人
+                    </button>
+                  ))}
+                </div>
+                <p className="dim">
+                  {view.handNo > 0
+                    ? '盲注已锁定（开打后不改），人数还能改；改小会请走上一位的玩家。'
+                    : '房主可以调盲注和人数，改完大家照常准备。'}
+                </p>
+              </>
             )}
 
             {view.emptySeats === 0 ? (
@@ -584,7 +621,7 @@ export function Table({
                 {me.ready ? '取消准备' : '准备开局'}
               </button>
             ) : view.aiFill ? (
-              view.you === 0 ? (
+              view.isHost ? (
                 <>
                   <button className="primary" onClick={() => send('fillAi')}>
                     AI 补位开局（补 {view.emptySeats} 个）
